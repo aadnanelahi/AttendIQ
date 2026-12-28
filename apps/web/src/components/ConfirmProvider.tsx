@@ -8,6 +8,8 @@ import { Modal } from '@/components/Modal';
 interface ConfirmOptions {
   /** Label for the confirming button; defaults to "Delete". */
   confirmLabel?: string;
+  /** Use 'primary' for steps that move work forward rather than remove something. */
+  tone?: 'danger' | 'primary';
 }
 
 type ConfirmFn = (message: string, options?: ConfirmOptions) => Promise<boolean>;
@@ -20,12 +22,12 @@ const ConfirmContext = createContext<ConfirmFn | null>(null);
  */
 export function ConfirmProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const { t } = useI18n();
-  const [request, setRequest] = useState<{ message: string; confirmLabel?: string } | null>(null);
+  const [request, setRequest] = useState<({ message: string } & ConfirmOptions) | null>(null);
   const resolver = useRef<((ok: boolean) => void) | null>(null);
 
   const confirm = useCallback<ConfirmFn>((message, options) => {
     resolver.current?.(false);
-    setRequest({ message, confirmLabel: options?.confirmLabel });
+    setRequest({ message, ...options });
     return new Promise<boolean>((resolve) => {
       resolver.current = resolve;
     });
@@ -47,7 +49,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }): React.JS
             {t('common.cancel')}
           </button>
           <button
-            className="btn-primary bg-red-600 hover:bg-red-700"
+            className={request?.tone === 'primary' ? 'btn-primary' : 'btn-primary bg-red-600 hover:bg-red-700'}
             autoFocus
             onClick={() => close(true)}
           >

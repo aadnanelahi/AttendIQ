@@ -223,12 +223,86 @@ export const salaryComponentSchema = z.object({
   isConfigurable: z.boolean().default(true),
   isStatutory: z.boolean().default(false),
   country: z.string().length(2).optional(),
+  defaultAmount: z.coerce.number().min(0).optional(),
 });
 export const payrollPeriodSchema = z.object({
   startDate: isoDate,
   endDate: isoDate,
   name: z.string().optional(),
   currency: z.string().length(3).default('AED'),
+});
+
+export const payrollSettingsSchema = z.object({
+  companyName: z.string().max(255).default(''),
+  dayBasis: z.enum(['FIXED_30', 'CALENDAR', 'WORKING_DAYS']).default('FIXED_30'),
+  workingDays: z.coerce.number().min(1).max(31).default(26),
+  dailyHours: z.coerce.number().min(1).max(24).default(8),
+  overtimeBase: z.enum(['BASIC', 'GROSS']).default('BASIC'),
+  overtimeMultiplier: z.coerce.number().min(1).max(5).default(1.25),
+  restDayOvertimeMultiplier: z.coerce.number().min(1).max(5).default(1.5),
+  overtimeSource: z.enum(['APPROVED', 'ATTENDANCE']).default('APPROVED'),
+  deductAbsence: z.boolean().default(true),
+  deductLateness: z.boolean().default(false),
+  maxDeductionPercent: z.coerce.number().min(0).max(100).default(50),
+  /** Pay for each leave type, 0-100; types not listed follow their Paid / Unpaid setting. */
+  leavePay: z.record(z.coerce.number().min(0).max(100)).default({}),
+  wpsEmployerId: z.string().trim().regex(/^\d{0,13}$/, 'Up to 13 digits').default(''),
+  wpsRoutingCode: z.string().trim().regex(/^(\d{9})?$/, 'Must be 9 digits').default(''),
+  wpsReference: z.string().max(35).default(''),
+  wpsControlRecord: z.enum(['LAST', 'FIRST']).default('LAST'),
+  wpsIncludeEvp: z.boolean().default(false),
+  wpsExtendedFields: z.boolean().default(false),
+});
+export type PayrollSettings = z.infer<typeof payrollSettingsSchema>;
+
+const digits = (n: number, message: string) => z.string().trim().regex(new RegExp(`^(\\d{${n}})?$`), message);
+export const payProfileSchema = z.object({
+  paymentMethod: z.enum(['WPS', 'BANK', 'CASH']).default('WPS'),
+  wpsPersonId: digits(14, 'Must be 14 digits').default(''),
+  bankName: z.string().max(120).default(''),
+  iban: z.string().transform((v) => v.replace(/\s+/g, '').toUpperCase()).default(''),
+  routingCode: digits(9, 'Must be 9 digits').default(''),
+  pensionScheme: z.enum(['NONE', 'GPSSA_1999', 'GPSSA_2023']).default('NONE'),
+  pensionSalary: z.coerce.number().min(0).nullable().default(null),
+  gratuityEligible: z.boolean().default(true),
+  overtimeEligible: z.boolean().default(true),
+  uaeResident: z.boolean().default(true),
+});
+
+export const loanSchema = z.object({
+  employeeId: z.string().min(1),
+  type: z.enum(['LOAN', 'ADVANCE']).default('LOAN'),
+  amount: z.coerce.number().positive().max(10_000_000),
+  installment: z.coerce.number().positive().max(10_000_000),
+  startDate: isoDate,
+  note: z.string().max(1000).optional(),
+});
+export const expenseSchema = z.object({
+  title: z.string().trim().min(1).max(255),
+  category: z.string().max(60).optional(),
+  amount: z.coerce.number().positive().max(10_000_000),
+  expenseDate: isoDate,
+  note: z.string().max(1000).optional(),
+});
+export const settlementSchema = z.object({
+  employeeId: z.string().min(1),
+  lastWorkingDay: isoDate,
+  reason: z.enum(['RESIGNATION', 'TERMINATION', 'CONTRACT_END', 'OTHER']),
+  leaveDays: z.coerce.number().min(0).max(365).default(0),
+  /** Positive: company pays notice in lieu. Negative: employee left without serving it. */
+  noticeDays: z.coerce.number().min(-365).max(365).default(0),
+  additions: z.array(z.object({ name: z.string().trim().min(1).max(120), amount: z.coerce.number().positive() })).max(20).default([]),
+  deductions: z.array(z.object({ name: z.string().trim().min(1).max(120), amount: z.coerce.number().positive() })).max(20).default([]),
+  recoverLoans: z.boolean().default(true),
+});
+export const HR_RECORD_TYPES = ['PASSPORT', 'VISA', 'EMIRATES_ID', 'LABOUR_CARD', 'HEALTH_INSURANCE', 'CONTRACT', 'DRIVING_LICENCE', 'OTHER'] as const;
+export const hrRecordSchema = z.object({
+  employeeId: z.string().min(1),
+  type: z.enum(HR_RECORD_TYPES),
+  number: z.string().max(80).optional(),
+  issueDate: isoDate.nullable().optional(),
+  expiryDate: isoDate.nullable().optional(),
+  note: z.string().max(1000).optional(),
 });
 
 // --- Access / visitors ---

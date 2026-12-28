@@ -406,6 +406,11 @@ model Employee {
   biometrics        BiometricIdentifier[]
   accessAssignments AccessAssignment[]
   payrollItems      PayrollItem[]
+  payProfile        EmployeePayProfile?
+  loans             EmployeeLoan[]
+  expenseClaims     ExpenseClaim[]
+  settlements       FinalSettlement[]
+  hrRecords         EmployeeHrRecord[]
   overtimes         Overtime[]
 
   @@unique([tenantId, employeeNumber])
@@ -1003,6 +1008,9 @@ model PayrollRun {
   ruleVersion  String?
   totals       Json?
   errors       Json?
+  approvedAt   DateTime?
+  approvedBy   String?
+  paidAt       DateTime?
   period       PayrollPeriod    @relation(fields: [periodId], references: [id], onDelete: Cascade)
   items        PayrollItem[]
   adjustments  PayrollAdjustment[]
@@ -1023,6 +1031,14 @@ model PayrollItem {
   attendanceSummary Json?
   overtimeSummary  Json?
   leaveSummary     Json?
+  deductions       Float      @default(0)
+  employerPension  Float      @default(0)
+  warnings         Json?
+  /// Job title, department, salary and payment method at the time of the run.
+  snapshot         Json?
+  /// Left out of this run: not paid, no payslip, no loan or expense movement.
+  skipped          Boolean    @default(false)
+  paidAt           DateTime?
   run              PayrollRun @relation(fields: [runId], references: [id], onDelete: Cascade)
   employee         Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 }
@@ -1064,6 +1080,135 @@ model PayrollExport {
   generatedBy String?
   status      String    @default("GENERATED")
   run         PayrollRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+}
+
+/// Payroll rules and WPS details for a tenant; validated by payrollSettingsSchema.
+model PayrollSetting {
+  id        String   @id @default(uuid())
+  tenantId  String   @unique
+  config    Json
+  updatedAt DateTime @updatedAt
+}
+
+/// How an employee is paid. Kept apart from Employee because bank details need payroll permissions.
+model EmployeePayProfile {
+  id                String   @id @default(uuid())
+  tenantId          String
+  employeeId        String   @unique
+  /// WPS, BANK or CASH
+  paymentMethod     String   @default("WPS")
+  /// 14-digit MOHRE person ID used in the WPS file.
+  wpsPersonId       String?
+  bankName          String?
+  iban              String?
+  routingCode       String?
+  /// NONE, GPSSA_1999 or GPSSA_2023
+  pensionScheme     String   @default("NONE")
+  pensionSalary     Float?
+  gratuityEligible  Boolean  @default(true)
+  overtimeEligible  Boolean  @default(true)
+  uaeResident       Boolean  @default(true)
+  updatedAt         DateTime @updatedAt
+  employee          Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model EmployeeLoan {
+  id          String          @id @default(uuid())
+  tenantId    String
+  employeeId  String
+  /// LOAN or ADVANCE
+  type        String          @default("LOAN")
+  amount      Float
+  installment Float
+  balance     Float
+  startDate   DateTime
+  /// ACTIVE, PAUSED or CLOSED
+  status      String          @default("ACTIVE")
+  note        String?
+  createdBy   String?
+  createdAt   DateTime        @default(now())
+  employee    Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  repayments  LoanRepayment[]
+
+  @@index([tenantId, employeeId])
+}
+
+model LoanRepayment {
+  id           String       @id @default(uuid())
+  tenantId     String
+  loanId       String
+  amount       Float
+  /// PAYROLL, MANUAL or SETTLEMENT
+  source       String
+  runId        String?
+  settlementId String?
+  note         String?
+  paidAt       DateTime     @default(now())
+  loan         EmployeeLoan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([loanId])
+  @@index([runId])
+}
+
+model ExpenseClaim {
+  id          String    @id @default(uuid())
+  tenantId    String
+  employeeId  String
+  title       String
+  category    String?
+  amount      Float
+  expenseDate DateTime
+  /// PENDING, APPROVED, REJECTED or PAID
+  status      String    @default("PENDING")
+  note        String?
+  runId       String?
+  submittedBy String?
+  decidedBy   String?
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+}
+
+model FinalSettlement {
+  id             String    @id @default(uuid())
+  tenantId       String
+  employeeId     String
+  lastWorkingDay DateTime
+  reason         String
+  /// Inputs and itemised lines, as calculated when saved.
+  input          Json
+  breakdown      Json
+  total          Float     @default(0)
+  /// DRAFT, APPROVED or PAID
+  status         String    @default("DRAFT")
+  approvedBy     String?
+  approvedAt     DateTime?
+  paidAt         DateTime?
+  createdAt      DateTime  @default(now())
+  employee       Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+}
+
+/// Visa, Emirates ID, passport, labour card and similar records with expiry dates.
+model EmployeeHrRecord {
+  id         String    @id @default(uuid())
+  tenantId   String
+  employeeId String
+  type       String
+  number     String?
+  issueDate  DateTime?
+  expiryDate DateTime?
+  note       String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, expiryDate])
 }
 
 // -------------------- Access --------------------

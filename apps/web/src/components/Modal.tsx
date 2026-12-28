@@ -24,7 +24,7 @@ export function Modal({ open, title, onClose, children }: ModalProps): React.JSX
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      className="fixed inset-0 z-50 !m-0 flex items-center justify-center bg-slate-900/50 p-4"
       onClick={onClose}
     >
       <div

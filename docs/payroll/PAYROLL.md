@@ -38,3 +38,6 @@ Payroll export must support API, CSV/XLSX or other configurable formats. Country
 
 ## 8. Security
 Payroll data is highly restricted and must be controlled by payroll-specific permissions.
+
+## 9. UAE implementation
+Lifecycle, rules, settings and the WPS file are described in PAYROLL_UAE.md.

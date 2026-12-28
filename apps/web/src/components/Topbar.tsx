@@ -12,6 +12,8 @@ const MOBILE_NAV_KEYS = [
   ['attendance', '/attendance'],
   ['devices', '/devices'],
   ['payroll', '/payroll'],
+  ['documents', '/documents'],
+  ['myPay', '/my-pay'],
 ] as const;
 
 export function Topbar(): React.JSX.Element {
@@ -26,7 +28,7 @@ export function Topbar(): React.JSX.Element {
 
   return (
     <header className="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4">
-      <div className="flex items-center gap-3 lg:hidden">
+      <div className="flex min-w-0 items-center gap-3 overflow-x-auto whitespace-nowrap pe-3 lg:hidden">
         {MOBILE_NAV_KEYS.map(([key, href]) => (
           <Link key={href} href={href} className="text-sm font-medium text-brand-700">
             {t(`nav.${key}`)}
@@ -36,7 +38,7 @@ export function Topbar(): React.JSX.Element {
       <span className="hidden text-sm font-semibold text-slate-700 lg:block">
         {t('common.appName')}
       </span>
-      <div className="ms-auto flex items-center gap-3">
+      <div className="ms-auto flex shrink-0 items-center gap-3">
         <select
           aria-label={t('common.locale')}
           className="rounded-lg border border-slate-300 px-2 py-1 text-sm"

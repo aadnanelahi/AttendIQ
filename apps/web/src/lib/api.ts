@@ -41,6 +41,53 @@ export class ApiError extends Error {
   }
 }
 
+let refreshing: Promise<boolean> | null = null;
+
+/** Swaps the refresh token for a new sign-in. Parallel requests share one attempt. */
+function refreshSession(): Promise<boolean> {
+  refreshing ??= (async () => {
+    const match = document.cookie.match(new RegExp(`(?:^|; )${REFRESH_COOKIE}=([^;]*)`));
+    if (!match) return false;
+    try {
+      const res = await fetch(`${API_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: decodeURIComponent(match[1]) }),
+      });
+      if (!res.ok) return false;
+      const { data } = (await res.json()) as { data: { accessToken: string; refreshToken: string } };
+      setTokens(data.accessToken, data.refreshToken);
+      return true;
+    } catch {
+      return false;
+    }
+  })().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+/** Sends a request; when the 15-minute access token has expired, renews it and tries once more. */
+async function send(path: string, options: RequestOptions): Promise<Response> {
+  const attempt = (): Promise<Response> => {
+    const token = getToken();
+    // Only announce JSON when there is a body: the API rejects an empty JSON request (e.g. DELETE).
+    const headers: Record<string, string> = {
+      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...options.headers,
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return fetch(`${API_URL}${path}`, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+  };
+  const res = await attempt();
+  if (res.status !== 401 || path.startsWith('/auth/') || !(await refreshSession())) return res;
+  return attempt();
+}
+
 interface RequestOptions {
   method?: string;
   body?: unknown;
@@ -48,18 +95,7 @@ interface RequestOptions {
 }
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...options.headers,
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const res = await fetch(`${API_URL}${path}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+  const res = await send(path, options);
 
   const text = await res.text();
   let payload: unknown = null;
@@ -81,18 +117,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
 }
 
 export async function apiEnvelope<T>(path: string, options: RequestOptions = {}): Promise<{ data: T } & Record<string, unknown>> {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...options.headers,
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const res = await fetch(`${API_URL}${path}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+  const res = await send(path, options);
 
   const text = await res.text();
   let payload: unknown = null;

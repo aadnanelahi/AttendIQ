@@ -1,3 +1,5 @@
+import { payrollAr, payrollEn } from './i18n-payroll';
+
 export type Locale = 'en' | 'ar';
 
 export const locales: Locale[] = ['en', 'ar'];
@@ -9,6 +11,7 @@ export interface Dictionary {
 }
 
 export const en: Dictionary = {
+  pay: payrollEn,
   common: {
     appName: 'AttendIQ',
     loading: 'Loading…',
@@ -34,6 +37,8 @@ export const en: Dictionary = {
     leave: 'Leave',
     overtime: 'Overtime',
     payroll: 'Payroll',
+    documents: 'HR documents',
+    myPay: 'My pay',
     devices: 'Devices',
     access: 'Access Control',
     visitors: 'Visitors',
@@ -189,6 +194,7 @@ export const en: Dictionary = {
     leaveType: 'Leave type',
     selectLeaveType: 'Select leave type',
     requestNote: 'Note (optional)',
+    myself: 'Myself',
     halfDayNote: 'Check if this is a half day leave',
     myRequests: 'My requests',
     pending: 'Pending',
@@ -345,6 +351,7 @@ export const en: Dictionary = {
 };
 
 export const ar: Dictionary = {
+  pay: payrollAr,
   common: {
     appName: 'حضور الذكي',
     loading: 'جارٍ التحميل…',
@@ -370,6 +377,8 @@ export const ar: Dictionary = {
     leave: 'الإجازات',
     overtime: 'العمل الإضافي',
     payroll: 'الرواتب',
+    documents: 'وثائق الموظفين',
+    myPay: 'راتبي',
     devices: 'الأجهزة',
     access: 'التحكم بالوصول',
     visitors: 'الزوار',
@@ -525,6 +534,7 @@ export const ar: Dictionary = {
     leaveType: 'نوع الإجازة',
     selectLeaveType: 'اختر نوع الإجازة',
     requestNote: 'ملاحظة (اختياري)',
+    myself: 'لنفسي',
     halfDayNote: 'حدد إذا كانت إجازة نصف يوم',
     myRequests: 'طلباتي',
     pending: 'قيد الانتظار',

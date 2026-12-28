@@ -11,6 +11,8 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/leave', navKey: 'leave' },
   { path: '/overtime', navKey: 'overtime' },
   { path: '/payroll', navKey: 'payroll' },
+  { path: '/documents', navKey: 'documents' },
+  { path: '/my-pay', navKey: 'myPay' },
   { path: '/devices', navKey: 'devices' },
   { path: '/access', navKey: 'access' },
   { path: '/visitors', navKey: 'visitors' },

@@ -108,7 +108,7 @@ function answer(message: string): string {
     return 'Shifts and rosters are managed under Scheduling. You can create shifts, assign employee schedules with effective dates, and publish daily rosters.';
   }
   if (text.includes('salary') || text.includes('pay') || text.includes('wage')) {
-    return 'Payroll runs are created per period from attendance data. Go to Payroll > Periods to create a period, then start a run; payslips are generated after the run completes.';
+    return 'Pay runs are calculated per month from salaries, attendance, leave and approved overtime. Go to Payroll > Pay runs, start the month, review and approve it; payslips appear under My pay once the run is marked as paid.';
   }
   if (text.includes('leave') || text.includes('vacation') || text.includes('annual')) {
     return 'Leave requests are handled under Leave. Balances accrue per policy and are computed automatically; approvals move requests to APPROVED and deduct usage.';

@@ -24,6 +24,13 @@ interface LeaveType {
   code: string;
 }
 
+interface Employee {
+  id: string;
+  employeeNumber: string;
+  firstName: string;
+  lastName: string;
+}
+
 interface Paged<T> {
   items: T[];
   total: number;
@@ -32,6 +39,7 @@ interface Paged<T> {
 }
 
 const EMPTY_FORM = {
+  employeeId: '',
   leaveTypeId: '',
   from: '',
   to: '',
@@ -43,6 +51,7 @@ export default function LeavePage(): React.JSX.Element {
   const { t } = useI18n();
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
   const [form, setForm] = useState({ ...EMPTY_FORM });
   const [showForm, setShowForm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -54,8 +63,11 @@ export default function LeavePage(): React.JSX.Element {
     api<Paged<LeaveRequest>>(endpoint)
       .then((r) => setRequests(r.items))
       .catch(() => {});
-    api<LeaveType[]>('/leave/types')
-      .then((r) => setLeaveTypes(r))
+    api<Paged<LeaveType>>('/leave/types?pageSize=200')
+      .then((r) => setLeaveTypes(r.items))
+      .catch(() => {});
+    api<Paged<Employee>>('/employees?pageSize=200')
+      .then((r) => setEmployees(r.items))
       .catch(() => {});
   }, [tab]);
 
@@ -74,6 +86,7 @@ export default function LeavePage(): React.JSX.Element {
       await api<LeaveRequest>('/leave/requests', {
         method: 'POST',
         body: {
+          employeeId: form.employeeId || undefined,
           leaveTypeId: form.leaveTypeId,
           from: form.from,
           to: form.to,
@@ -214,6 +227,24 @@ export default function LeavePage(): React.JSX.Element {
 
       <Modal open={showForm} title={t('leave.add')} onClose={() => setShowForm(false)}>
         <div className="space-y-3">
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="leaveEmployee">
+              {t('leave.employee')}
+            </label>
+            <select
+              id="leaveEmployee"
+              className="input"
+              value={form.employeeId}
+              onChange={(e) => set('employeeId', e.target.value)}
+            >
+              <option value="">{t('leave.myself')}</option>
+              {employees.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.employeeNumber} {e.firstName} {e.lastName}
+                </option>
+              ))}
+            </select>
+          </div>
           <div>
             <label className="mb-1 block text-sm font-medium text-slate-700">
               {t('leave.leaveType')}

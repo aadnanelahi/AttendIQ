@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { AppError, payrollPeriodSchema, salaryComponentSchema } from '@attendiq/shared';
-import { calculatePayrollRow, type SalaryComponentDefinition } from '@attendiq/core';
+import { PAY_RUN_ENGINE_VERSION, monthRange } from '@attendiq/core';
 import { prisma } from '../lib/db.js';
 import { writeAudit } from '../plugins/audit.js';
 import { requirePermission, requireTenantOfUser, requireUser } from '../plugins/auth.js';
 import { parseId, parseListQuery, takeSkip } from '../lib/http.js';
+import { calculateRun } from '../modules/payroll-run.js';
 
 const structureSchema = z.object({
   name: z.string().min(1).max(255),
@@ -15,48 +16,10 @@ const structureSchema = z.object({
 
 const adjustmentSchema = z.object({
   employeeId: z.string().min(1),
-  amount: z.coerce.number(),
+  amount: z.coerce.number().positive().max(10_000_000),
   type: z.enum(['EARNING', 'DEDUCTION']),
   note: z.string().max(2000).optional(),
 });
-
-interface StoredComponent {
-  componentId?: string;
-  id?: string;
-  code?: string;
-  type?: 'EARNING' | 'DEDUCTION' | string;
-  amount: number;
-}
-
-function resolveSalaryComponents(
-  salary: { components?: unknown; structure?: { components: { id: string; code: string; type: string; defaultAmount: number }[] } | null } | null | undefined,
-  componentById: Map<string, { code: string; type: string; isStatutory: boolean }>,
-): SalaryComponentDefinition[] {
-  if (salary && Array.isArray(salary.components)) {
-    const stored = salary.components as StoredComponent[];
-    const resolved: (SalaryComponentDefinition | null)[] = stored.map((c) => {
-      if (c.componentId) {
-        const def = componentById.get(c.componentId);
-        if (!def) return null;
-        return { id: c.componentId, code: def.code, type: def.type === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING', isStatutory: def.isStatutory, amount: c.amount };
-      }
-      return {
-        id: c.id ?? c.code ?? 'COMPONENT',
-        code: c.code ?? 'COMPONENT',
-        type: c.type === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING',
-        amount: c.amount,
-      };
-    });
-    const filtered = resolved.filter((c): c is SalaryComponentDefinition => c !== null);
-    if (filtered.length) return filtered;
-  }
-  return (salary?.structure?.components ?? []).map((c) => ({
-    id: c.id,
-    code: c.code,
-    type: c.type === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING',
-    amount: c.defaultAmount,
-  }));
-}
 
 function toCsv(rows: (string | number)[][]): string {
   return rows.map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
@@ -130,7 +93,8 @@ export function registerPayrollRoutes(app: FastifyInstance): void {
     requirePermission('payroll.write')(req);
     const tenantId = requireTenantOfUser(req);
     const body = componentCreate.parse(req.body);
-    const row = await prisma.salaryComponent.create({ data: { ...body, tenantId } });
+    if (body.structureId && !(await prisma.salaryStructure.findFirst({ where: { id: body.structureId, tenantId } }))) throw AppError.notFound('Salary structure not found');
+    const row = await prisma.salaryComponent.create({ data: { ...body, code: body.code.trim().toUpperCase(), tenantId } });
     await writeAudit(req, { action: 'create', resourceType: 'salary_component', resourceId: row.id });
     reply.code(201).send({ data: row });
   });
@@ -141,6 +105,10 @@ export function registerPayrollRoutes(app: FastifyInstance): void {
     const id = parseId(req);
     const existing = await prisma.salaryComponent.findFirst({ where: { id, tenantId } });
     if (!existing) throw AppError.notFound('Salary component not found');
+    // Salaries point at components by id; deleting one in use would silently cut people's pay.
+    const salaries = await prisma.employeeSalary.findMany({ where: { tenantId }, select: { components: true } });
+    const inUse = salaries.some((s) => Array.isArray(s.components) && (s.components as { componentId?: string }[]).some((c) => c.componentId === id));
+    if (inUse) throw AppError.conflict('This salary part is used in employee salaries and can’t be deleted');
     await prisma.salaryComponent.delete({ where: { id } });
     await writeAudit(req, { action: 'delete', resourceType: 'salary_component', resourceId: id });
     reply.code(204).send();
@@ -215,99 +183,39 @@ export function registerPayrollRoutes(app: FastifyInstance): void {
     reply.send({ data: run });
   });
 
+  /** Starts a draft pay run for a month ({ month: 'YYYY-MM' }) or an existing period ({ periodId }). */
   app.post('/payroll/runs', async (req, reply) => {
     requirePermission('payroll.run')(req);
     const tenantId = requireTenantOfUser(req);
     const user = requireUser(req);
-    const body = (req.body ?? {}) as { periodId?: string };
-    if (!body.periodId) throw AppError.validation('periodId is required');
-    const period = await prisma.payrollPeriod.findFirst({ where: { id: body.periodId, tenantId } });
-    if (!period) throw AppError.notFound('Payroll period not found');
+    const body = z.object({ periodId: z.string().min(1).optional(), month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Expected YYYY-MM').optional() }).parse(req.body ?? {});
+    if (!body.periodId && !body.month) throw AppError.validation('month or periodId is required');
 
-    const employees = await prisma.employee.findMany({
-      where: { tenantId, employmentStatus: { in: ['ACTIVE', 'ON_LEAVE', 'SUSPENDED'] } },
-      include: { salary: { where: { active: true }, include: { structure: { include: { components: true } } } } },
-    });
-
-    const start = period.startDate;
-    const end = period.endDate;
-
-    // Aggregated attendance for the whole tenant period.
-    const attendanceDays = await prisma.attendanceDay.findMany({ where: { tenantId, date: { gte: start, lte: end }, status: { in: ['PRESENT', 'LATE', 'ABSENT', 'LEAVE', 'REST_DAY', 'HOLIDAY', 'NO_DATA'] } } });
-    const leaveTxns = await prisma.leaveTransaction.findMany({ where: { tenantId, date: { gte: start, lte: end }, type: 'USE' } });
-    const paidLeaveTypeIds = new Set((await prisma.leaveType.findMany({ where: { tenantId, isPaid: true } })).map((t) => t.id));
-    const componentById = new Map(
-      (await prisma.salaryComponent.findMany({ where: { tenantId } })).map((c) => [c.id, { code: c.code, type: c.type, isStatutory: c.isStatutory }]),
-    );
-
-    const run = await prisma.payrollRun.create({
-      data: { tenantId, periodId: period.id, status: 'DRAFT', triggeredBy: user.userId, ruleVersion: 'payroll-engine-v1' },
-    });
-
-    const items: object[] = [];
-    const errors: object[] = [];
-
-    for (const employee of employees) {
-      try {
-        const dayRows = attendanceDays.filter((d) => d.employeeId === employee.id);
-        const present = dayRows.filter((d) => d.status === 'PRESENT' || d.status === 'LATE').length;
-        const leaveDays = dayRows.filter((d) => d.status === 'LEAVE');
-        const leavePaid = leaveDays.filter((d) => paidLeaveTypeIds.has(String((d.exceptions as { leaveTypeId?: string } | null)?.leaveTypeId))).length;
-        const leaveUnpaid = leaveDays.length - leavePaid;
-        const absence = dayRows.filter((d) => d.status === 'ABSENT' || d.status === 'NO_DATA').length;
-        const overtimeMinutes = dayRows.reduce((s, d) => s + d.overtimeMinutes, 0);
-
-const salary = employee.salary[0];
-    const components = resolveSalaryComponents(salary, componentById);
-
-        const overtimeApprovedMinutes = (await prisma.overtime.aggregate({
-          where: { tenantId, employeeId: employee.id, date: { gte: start, lte: end }, status: 'APPROVED' },
-          _sum: { minutes: true },
-        }))._sum.minutes ?? 0;
-
-        const result = calculatePayrollRow({
-          components,
-          attendance: { workingDays: 26, presentDays: present, leavePaidDays: leavePaid, leaveUnpaidDays: leaveUnpaid, absenceDays: absence, overtimeMinutes },
-          overtime: { approvedHours: 0, minutes: overtimeApprovedMinutes },
-          policy: {},
-        });
-
-        const item = await prisma.payrollItem.create({
-          data: {
-            tenantId, runId: run.id, employeeId: employee.id,
-            gross: result.gross, net: result.net,
-            totals: result.breakdown as never,
-            attendanceSummary: { present, leavePaid, leaveUnpaid, absence, overtimeMinutes },
-            overtimeSummary: { approvedMinutes: overtimeApprovedMinutes },
-            leaveSummary: { paid: leavePaid, unpaid: leaveUnpaid },
-          },
-        });
-        items.push(item);
-      } catch (err) {
-        errors.push({ employeeId: employee.id, message: err instanceof Error ? err.message : 'unknown error' });
+    const run = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`payroll-create:${tenantId}`}))`;
+      let period = body.periodId ? await tx.payrollPeriod.findFirst({ where: { id: body.periodId, tenantId } }) : null;
+      if (body.periodId && !period) throw AppError.notFound('Payroll period not found');
+      if (!period) {
+        const { start, end } = monthRange(body.month!);
+        const startDate = new Date(`${start}T00:00:00.000Z`);
+        const endDate = new Date(`${end}T23:59:59.999Z`);
+        period =
+          (await tx.payrollPeriod.findFirst({ where: { tenantId, startDate, endDate } })) ??
+          (await tx.payrollPeriod.create({ data: { tenantId, name: body.month!, startDate, endDate } }));
       }
-    }
-
-    const payslips: object[] = [];
-    for (const item of items) {
-      const it = item as { id: string; employeeId: string; gross: number; net: number; totals: unknown };
-      const existing = await prisma.payslip.findFirst({ where: { runId: run.id, employeeId: it.employeeId } });
-      if (existing) continue;
-      const slip = await prisma.payslip.create({
-        data: { tenantId, runId: run.id, periodId: period.id, employeeId: it.employeeId, gross: it.gross, net: it.net, components: it.totals as never },
+      const covered = await tx.payrollRun.findFirst({
+        where: { tenantId, status: { in: ['APPROVED', 'COMPLETED'] }, period: { startDate: { lte: period.endDate }, endDate: { gte: period.startDate } } },
       });
-      payslips.push(slip);
-    }
-
-    const grossTotal = items.reduce((s, i) => s + (i as { gross: number }).gross, 0);
-    const netTotal = items.reduce((s, i) => s + (i as { net: number }).net, 0);
-    await prisma.payrollRun.update({
-      where: { id: run.id },
-      data: { status: 'DRAFT', completedAt: new Date(), totals: { gross: grossTotal, net: netTotal, count: items.length }, errors: errors.length ? (errors as unknown as object) : undefined },
+      if (covered) throw new AppError('CONFLICT', 'This month already has an approved pay run', { details: { runId: covered.id } });
+      if (period.status !== 'OPEN') throw AppError.conflict('This payroll period is closed');
+      const draft = await tx.payrollRun.findFirst({ where: { tenantId, periodId: period.id, status: 'DRAFT' } });
+      if (draft) throw new AppError('CONFLICT', 'There is already a draft pay run for this month', { details: { runId: draft.id } });
+      return tx.payrollRun.create({ data: { tenantId, periodId: period.id, status: 'DRAFT', triggeredBy: user.userId, ruleVersion: PAY_RUN_ENGINE_VERSION } });
     });
 
-    await writeAudit(req, { action: 'run', resourceType: 'payroll_run', resourceId: run.id, after: { gross: grossTotal, net: netTotal, count: items.length, errors: errors.length, payslips: payslips.length } });
-    reply.code(201).send({ data: { run, items: items.length, payslips: payslips.length, errors } });
+    const { items, errors } = await calculateRun(tenantId, run.id);
+    await writeAudit(req, { action: 'run', resourceType: 'payroll_run', resourceId: run.id, after: { items, errors: errors.length } });
+    reply.code(201).send({ data: { run, items, payslips: 0, errors } });
   });
 
   // --- Run adjustments ---
@@ -318,11 +226,29 @@ const salary = employee.salary[0];
     const body = adjustmentSchema.parse(req.body);
     const run = await prisma.payrollRun.findFirst({ where: { id, tenantId } });
     if (!run) throw AppError.notFound('Payroll run not found');
+    if (run.status !== 'DRAFT') throw AppError.conflict('Reopen the pay run before changing it');
+    const employee = await prisma.employee.findFirst({ where: { id: body.employeeId, tenantId }, select: { id: true } });
+    if (!employee) throw AppError.notFound('Employee not found');
     const row = await prisma.payrollAdjustment.create({
       data: { tenantId, runId: id, employeeId: body.employeeId, amount: body.amount, type: body.type, note: body.note },
     });
-    await writeAudit(req, { action: 'create', resourceType: 'payroll_adjustment', resourceId: row.id });
+    await calculateRun(tenantId, id);
+    await writeAudit(req, { action: 'create', resourceType: 'payroll_adjustment', resourceId: row.id, after: { employeeId: body.employeeId, type: body.type, amount: body.amount } });
     reply.code(201).send({ data: row });
+  });
+
+  app.delete('/payroll/runs/:id/adjustments/:adjustmentId', async (req, reply) => {
+    requirePermission('payroll.write')(req);
+    const tenantId = requireTenantOfUser(req);
+    const { id, adjustmentId } = req.params as { id: string; adjustmentId: string };
+    const run = await prisma.payrollRun.findFirst({ where: { id, tenantId } });
+    if (!run) throw AppError.notFound('Payroll run not found');
+    if (run.status !== 'DRAFT') throw AppError.conflict('Reopen the pay run before changing it');
+    const removed = await prisma.payrollAdjustment.deleteMany({ where: { id: adjustmentId, runId: id, tenantId } });
+    if (removed.count === 0) throw AppError.notFound('Adjustment not found');
+    await calculateRun(tenantId, id);
+    await writeAudit(req, { action: 'delete', resourceType: 'payroll_adjustment', resourceId: adjustmentId });
+    reply.code(204).send();
   });
 
   // --- Payslips ---
@@ -356,7 +282,7 @@ const salary = employee.salary[0];
     if (!run) throw AppError.notFound('Payroll run not found');
     const rows: (string | number)[][] = [
       ['employeeNumber', 'firstName', 'lastName', 'gross', 'net'],
-      ...run.items.map((item) => [
+      ...run.items.filter((item) => !item.skipped).map((item) => [
         item.employee.employeeNumber,
         item.employee.firstName,
         item.employee.lastName,

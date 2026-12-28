@@ -31,6 +31,7 @@
 - docs/leave/LEAVE_MANAGEMENT.md
 - docs/payroll/PAYROLL.md
 - docs/payroll/PAYROLL_COUNTRY_MODULES.md
+- docs/payroll/PAYROLL_UAE.md
 - docs/mobile/MOBILE_APP.md
 - docs/mobile/GPS_ATTENDANCE.md
 

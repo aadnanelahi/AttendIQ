@@ -91,6 +91,13 @@ The schema must support SaaS multi-tenancy while remaining deployable as a singl
 - payroll_adjustments
 - payslips
 - payroll_exports
+- payroll_settings
+- employee_pay_profiles
+- employee_loans
+- loan_repayments
+- expense_claims
+- final_settlements
+- employee_hr_records
 
 ### Access
 - access_devices

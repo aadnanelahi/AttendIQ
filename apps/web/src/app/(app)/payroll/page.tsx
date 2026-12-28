@@ -1,160 +1,72 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '@/lib/api';
-import { useI18n } from '@/lib/i18n-client';
 import { PageHeader } from '@/components/PageHeader';
-import { StatusBadge } from '@/components/StatusBadge';
+import { Overview } from '@/components/payroll/Overview';
+import { PayRunView } from '@/components/payroll/PayRunView';
+import { PayRuns } from '@/components/payroll/PayRuns';
+import { Salaries } from '@/components/payroll/Salaries';
+import { Loans } from '@/components/payroll/Loans';
+import { Expenses } from '@/components/payroll/Expenses';
+import { Settlements } from '@/components/payroll/Settlements';
+import { PayrollSettingsForm } from '@/components/payroll/PayrollSettingsForm';
+import { useI18n } from '@/lib/i18n-client';
+import { PAYROLL_TABS as TABS, usePay, type PayrollTab } from '@/lib/pay';
 
-interface PayrollPeriod {
-  id: string;
-  name: string;
-  startDate: string;
-  endDate: string;
-  currency: string;
-  status: string;
+interface Place {
+  tab: PayrollTab;
+  run?: string;
 }
 
-interface PayrollRun {
-  id: string;
-  status: string;
-  ruleVersion: string;
-  period?: PayrollPeriod | null;
-  _count?: { items: number } | null;
-  totals?: { net: number; gross: number; count: number } | null;
+function readPlace(): Place {
+  const q = new URLSearchParams(window.location.search);
+  const tab = q.get('tab') as PayrollTab | null;
+  return { tab: tab && TABS.includes(tab) ? tab : 'overview', run: q.get('run') ?? undefined };
 }
-
-interface Paged<T> {
-  items: T[];
-  total: number;
-  page: number;
-  pageSize: number;
-}
-
-const periodFrom = () => `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-01`;
 
 export default function PayrollPage(): React.JSX.Element {
   const { t } = useI18n();
-  const [periods, setPeriods] = useState<PayrollPeriod[]>([]);
-  const [runs, setRuns] = useState<PayrollRun[]>([]);
+  const { p } = usePay();
+  const [place, setPlace] = useState<Place>({ tab: 'overview' });
 
-  const load = useCallback(() => {
-    api<Paged<PayrollPeriod>>('/payroll/periods')
-      .then((r) => setPeriods(r.items))
-      .catch(() => {});
-    api<PayrollRun[] | Paged<PayrollRun>>('/payroll/runs')
-      .then((r) => setRuns(Array.isArray(r) ? r : r.items))
-      .catch(() => {});
+  // The tab and open pay run live in the address, so refresh and Back keep your place.
+  useEffect(() => {
+    const sync = (): void => setPlace(readPlace());
+    sync();
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  async function createPeriod(): Promise<void> {
-    const to = `${periodFrom().slice(0, 8)}28`;
-    await api<PayrollPeriod>('/payroll/periods', {
-      method: 'POST',
-      body: { name: periodFrom(), startDate: periodFrom(), endDate: to },
-    })
-      .then(() => load())
-      .catch(() => {});
-  }
-
-  async function runPayroll(periodId: string): Promise<void> {
-    await api('/payroll/runs', { method: 'POST', body: { periodId } })
-      .then(() => load())
-      .catch(() => {});
-  }
+  const go = useCallback((tab: PayrollTab, run?: string) => {
+    const q = new URLSearchParams({ tab, ...(run ? { run } : {}) });
+    window.history.pushState(null, '', `/payroll?${q.toString()}`);
+    setPlace({ tab, run });
+    window.scrollTo({ top: 0 });
+  }, []);
 
   return (
     <div>
-      <PageHeader
-        title={t('payroll.title')}
-        action={
-          <button className="btn-primary" onClick={() => void createPeriod()}>
-            + {t('payroll.periods')}
+      <PageHeader title={t('payroll.title')} />
+      <nav className="-mt-2 mb-6 flex gap-5 overflow-x-auto border-b border-slate-200" aria-label={t('payroll.title')}>
+        {TABS.map((tab) => (
+          <button
+            key={tab}
+            aria-current={place.tab === tab ? 'page' : undefined}
+            onClick={() => go(tab)}
+            className={`-mb-px whitespace-nowrap border-b-2 pb-2.5 pt-1 text-sm font-medium transition ${place.tab === tab ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-600 hover:text-slate-900'}`}
+          >
+            {p(`tabs.${tab}`)}
           </button>
-        }
-      />
-      <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="card overflow-x-auto">
-          <h2 className="mb-3 text-sm font-semibold text-slate-700">{t('payroll.periods')}</h2>
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th>{t('payroll.name')}</th>
-                <th>{t('payroll.startDate')}</th>
-                <th>{t('payroll.endDate')}</th>
-                <th>{t('common.status')}</th>
-                <th>{t('common.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {periods.map((p) => (
-                <tr key={p.id}>
-                  <td className="font-medium text-slate-900">{p.name}</td>
-                  <td dir="ltr" className="text-slate-500">{p.startDate.slice(0, 10)}</td>
-                  <td dir="ltr" className="text-slate-500">{p.endDate.slice(0, 10)}</td>
-                  <td>
-                    <StatusBadge value={p.status} />
-                  </td>
-                  <td>
-                    {p.status === 'OPEN' ? (
-                      <button className="btn-primary px-3 py-1 text-xs" onClick={() => void runPayroll(p.id)}>
-                        {t('payroll.run')}
-                      </button>
-                    ) : (
-                      <span className="text-slate-300">—</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {periods.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-6 text-center text-slate-400">
-                    {t('common.noData')}
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
-        <div className="card overflow-x-auto">
-          <h2 className="mb-3 text-sm font-semibold text-slate-700">{t('payroll.runs')}</h2>
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th>{t('payroll.periods')}</th>
-                <th>{t('common.status')}</th>
-                <th>{t('payroll.net')}</th>
-                <th>{t('payroll.items')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {runs.map((r) => (
-                <tr key={r.id}>
-                  <td className="font-medium text-slate-900">{r.period?.name ?? r.id.slice(0, 8)}</td>
-                  <td>
-                    <StatusBadge value={r.status} />
-                  </td>
-                  <td dir="ltr" className="text-slate-500">
-                    {r.totals ? `${r.totals.net.toLocaleString()} ${r.period?.currency ?? 'AED'}` : '—'}
-                  </td>
-                  <td className="text-slate-500">{r._count?.items ?? 0}</td>
-                </tr>
-              ))}
-              {runs.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="py-6 text-center text-slate-400">
-                    {t('common.noData')}
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
-      </div>
+        ))}
+      </nav>
+      {place.tab === 'overview' ? <Overview go={go} /> : null}
+      {place.tab === 'runs' && place.run ? <PayRunView key={place.run} id={place.run} go={go} /> : null}
+      {place.tab === 'runs' && !place.run ? <PayRuns go={go} /> : null}
+      {place.tab === 'salaries' ? <Salaries /> : null}
+      {place.tab === 'loans' ? <Loans /> : null}
+      {place.tab === 'expenses' ? <Expenses /> : null}
+      {place.tab === 'settlements' ? <Settlements /> : null}
+      {place.tab === 'settings' ? <PayrollSettingsForm /> : null}
     </div>
   );
 }

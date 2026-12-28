@@ -20,6 +20,7 @@ import { registerShiftRoutes } from './routes/shifts.js';
 import { registerLeaveRoutes } from './routes/leave.js';
 import { registerOvertimeRoutes } from './routes/overtime.js';
 import { registerPayrollRoutes } from './routes/payroll.js';
+import { registerPayrollHrRoutes } from './routes/payroll-hr.js';
 import { registerAccessRoutes } from './routes/access.js';
 import { registerAccessTtlockRoutes } from './routes/access-ttlock.js';
 import { registerVisitorRoutes } from './routes/visitors.js';
@@ -105,6 +106,7 @@ async function main(): Promise<void> {
       registerLeaveRoutes(api);
       registerOvertimeRoutes(api);
       registerPayrollRoutes(api);
+      registerPayrollHrRoutes(api);
       registerAccessRoutes(api);
       registerAccessTtlockRoutes(api);
       registerVisitorRoutes(api);
