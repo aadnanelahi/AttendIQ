@@ -7,7 +7,7 @@ function required(name: string, fallback?: string): string {
 }
 
 /** Values printed in the public repository; anyone could sign their own access tokens with them. */
-const PUBLISHED_SECRETS = ['dev-secret-change-me', 'change-me-in-production'];
+export const PUBLISHED_SECRETS = ['dev-secret-change-me', 'change-me-in-production'];
 
 function jwtSecret(): string {
   const value = required('JWT_SECRET', process.env.NODE_ENV === 'production' ? undefined : 'dev-secret-change-me');
