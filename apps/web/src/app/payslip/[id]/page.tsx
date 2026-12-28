@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { useParams } from 'next/navigation';
 import { StateNote } from '@/components/payroll/ui';
 import { nameOf, useLoad, usePay, type PayLine } from '@/lib/pay';
 
@@ -20,9 +21,10 @@ interface Slip {
 }
 
 /** Printable payslip. The browser's print dialog saves it as a PDF. */
-export default function PayslipPage({ params }: { params: { id: string } }): React.JSX.Element {
+export default function PayslipPage(): React.JSX.Element {
+  const { id } = useParams<{ id: string }>();
   const { p, num, aed, date, month, line, basis } = usePay();
-  const { data: s, state, reload } = useLoad<Slip>(`/payroll/payslips/${params.id}`);
+  const { data: s, state, reload } = useLoad<Slip>(`/payroll/payslips/${id}`);
   useEffect(() => {
     // Becomes the suggested PDF file name.
     if (s) document.title = `Payslip ${s.month} ${s.employee.employeeNumber}`;

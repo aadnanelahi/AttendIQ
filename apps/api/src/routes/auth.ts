@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { AppError, changePasswordSchema, loginSchema, refreshSchema } from '@attendiq/shared';
+import { AppError, PUBLISHED_DEFAULT_PASSWORD, changePasswordSchema, loginSchema, refreshSchema } from '@attendiq/shared';
 import { prisma } from '../lib/db.js';
 import { generateTokenHash, hashPassword, verifyPassword } from '../lib/hashing.js';
 import { loadIdentity } from '../plugins/auth.js';
@@ -25,10 +25,24 @@ function parseRefreshToken(token: string): RefreshToken | null {
   return { sessionId: token.slice(0, i), secret: token.slice(i + 1) };
 }
 
+const MAX_LOGIN_FAILURES = 10;
+const LOCKOUT_MINUTES = 10;
+
+function assertNewPassword(password: string): void {
+  if (password === PUBLISHED_DEFAULT_PASSWORD) throw AppError.validation('Choose a password other than the default one');
+}
+
 export function registerAuthRoutes(app: FastifyInstance): void {
   app.post('/auth/login', async (req, reply) => {
     const body = loginSchema.parse(req.body);
     const user = await prisma.user.findUnique({ where: { email: body.email.toLowerCase() } });
+    if (user) {
+      // Stored in the database, so the limit holds across server instances.
+      const failures = await prisma.securityEvent.count({
+        where: { userId: user.id, type: 'LOGIN_FAILED', occurredAt: { gte: new Date(Date.now() - LOCKOUT_MINUTES * 60_000) } },
+      });
+      if (failures >= MAX_LOGIN_FAILURES) throw new AppError('RATE_LIMITED', `Too many attempts. Try again in ${LOCKOUT_MINUTES} minutes.`);
+    }
     const okPassword = user ? await verifyPassword(body.password, user.passwordHash) : false;
     if (!user || !okPassword) {
       await prisma.securityEvent.create({
@@ -37,6 +51,20 @@ export function registerAuthRoutes(app: FastifyInstance): void {
       throw AppError.auth('Invalid credentials');
     }
     if (!user.isActive) throw AppError.auth('Account is disabled');
+
+    if (body.password === PUBLISHED_DEFAULT_PASSWORD) {
+      // No roles, no company and no refresh token: this sign-in can only set a new password.
+      reply.send({
+        data: {
+          accessToken: app.signAccessToken({ userId: user.id, tenantId: null, roles: [], perms: [] }),
+          refreshToken: '',
+          expiresIn: env.jwtAccessTtl,
+          mustChangePassword: true,
+          user: { id: user.id, email: user.email, name: user.name, roles: [] },
+        },
+      });
+      return;
+    }
 
     const identity = await loadIdentity(user.id);
     const session = await prisma.session.create({
@@ -75,6 +103,9 @@ export function registerAuthRoutes(app: FastifyInstance): void {
     }
     const valid = await verifyPassword(parsed.secret, session.refreshTokenHash);
     if (!valid) throw AppError.auth('Invalid refresh token');
+
+    const owner = await prisma.user.findUnique({ where: { id: session.userId }, select: { isActive: true } });
+    if (!owner?.isActive) throw AppError.auth('Account is disabled');
 
     const identity = await loadIdentity(session.userId);
     await prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
@@ -126,6 +157,7 @@ export function registerAuthRoutes(app: FastifyInstance): void {
   app.post('/auth/change-password', async (req, reply) => {
     if (!req.authUser) throw AppError.auth();
     const body = changePasswordSchema.parse(req.body);
+    assertNewPassword(body.newPassword);
     const user = await prisma.user.findUnique({ where: { id: req.authUser.userId } });
     if (!user) throw AppError.auth('User not found');
     const valid = await verifyPassword(body.currentPassword, user.passwordHash);
@@ -181,6 +213,7 @@ export function registerAuthRoutes(app: FastifyInstance): void {
 
   app.post('/auth/reset-password', async (req, reply) => {
     const body = resetPasswordSchema.parse(req.body);
+    assertNewPassword(body.newPassword);
     const i = body.token.indexOf('.');
     if (i <= 0) throw AppError.validation('Invalid reset token');
     const id = body.token.slice(0, i);

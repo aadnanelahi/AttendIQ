@@ -9,8 +9,8 @@ export const metadata: Metadata = {
   description: 'Workforce management platform',
 };
 
-export default function RootLayout({ children }: { children: ReactNode }): React.JSX.Element {
-  const store = cookies();
+export default async function RootLayout({ children }: { children: ReactNode }): Promise<React.JSX.Element> {
+  const store = await cookies();
   const locale = store.get('attendiq_locale')?.value === 'ar' ? 'ar' : 'en';
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
 

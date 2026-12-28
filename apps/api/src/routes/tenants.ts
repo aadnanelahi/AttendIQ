@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AppError } from '@attendiq/shared';
 import { prisma } from '../lib/db.js';
 import { hashPassword } from '../lib/hashing.js';
-import { requirePermission, requireTenantOfUser } from '../plugins/auth.js';
+import { requirePlatformAdmin, requireTenantOfUser } from '../plugins/auth.js';
 import { ensureTenantRoles } from '../modules/roles.js';
 import { writeAudit } from '../plugins/audit.js';
 import { parseListQuery, takeSkip } from '../lib/http.js';
@@ -20,7 +20,7 @@ const createTenantSchema = z.object({
 
 export function registerTenantRoutes(app: FastifyInstance): void {
   app.get('/tenants', async (req, reply) => {
-    requirePermission('tenant.manage')(req);
+    requirePlatformAdmin(req);
     const q = parseListQuery(req.query);
     const where = q.q ? { name: { contains: q.q, mode: 'insensitive' as const } } : {};
     const [items, total] = await Promise.all([
@@ -31,7 +31,7 @@ export function registerTenantRoutes(app: FastifyInstance): void {
   });
 
   app.post('/tenants', async (req, reply) => {
-    requirePermission('tenant.manage')(req);
+    requirePlatformAdmin(req);
     const body = createTenantSchema.parse(req.body);
 
     const existing = await prisma.tenant.findUnique({ where: { slug: body.slug } });
@@ -62,7 +62,7 @@ export function registerTenantRoutes(app: FastifyInstance): void {
   });
 
   app.get('/tenants/:id', async (req, reply) => {
-    requirePermission('tenant.manage')(req);
+    requirePlatformAdmin(req);
     const { id } = req.params as { id: string };
     const tenant = await prisma.tenant.findUnique({ where: { id } });
     if (!tenant) throw AppError.notFound('Tenant not found');

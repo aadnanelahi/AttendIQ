@@ -272,6 +272,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly string[]> = {
   ],
 };
 
+/** Printed in the README, so an account still using it may only change its password. */
+export const PUBLISHED_DEFAULT_PASSWORD = 'ChangeMe123!';
+
 export const EMPLOYMENT_STATUSES = [
   'ACTIVE',
   'ON_LEAVE',

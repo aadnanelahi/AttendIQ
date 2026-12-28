@@ -19,8 +19,9 @@ export function getToken(): string | null {
 }
 
 export function setTokens(accessToken: string, refreshToken: string): void {
-  document.cookie = `${TOKEN_COOKIE}=${encodeURIComponent(accessToken)};path=/;max-age=3600;samesite=lax`;
-  document.cookie = `${REFRESH_COOKIE}=${encodeURIComponent(refreshToken)};path=/;max-age=2592000;samesite=lax`;
+  const secure = window.location.protocol === 'https:' ? ';secure' : '';
+  document.cookie = `${TOKEN_COOKIE}=${encodeURIComponent(accessToken)};path=/;max-age=3600;samesite=lax${secure}`;
+  document.cookie = `${REFRESH_COOKIE}=${encodeURIComponent(refreshToken)};path=/;max-age=2592000;samesite=lax${secure}`;
 }
 
 export function clearTokens(): void {
@@ -39,6 +40,13 @@ export class ApiError extends Error {
     this.code = code;
     this.fieldErrors = fieldErrors;
   }
+}
+
+/** Ends the session on the server too, so the 30-day refresh token stops working. */
+export async function signOut(): Promise<void> {
+  const match = document.cookie.match(new RegExp(`(?:^|; )${REFRESH_COOKIE}=([^;]+)`));
+  if (match) await api('/auth/logout', { method: 'POST', body: { refreshToken: decodeURIComponent(match[1]) } }).catch(() => {});
+  clearTokens();
 }
 
 let refreshing: Promise<boolean> | null = null;
@@ -76,7 +84,7 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
       ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...options.headers,
     };
-    if (token) headers.Authorization = `Bearer ${token}`;
+    if (token && !headers.Authorization) headers.Authorization = `Bearer ${token}`;
     return fetch(`${API_URL}${path}`, {
       method: options.method ?? 'GET',
       headers,

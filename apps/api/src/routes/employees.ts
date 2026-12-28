@@ -4,7 +4,7 @@ import { AppError, createUserSchema, employeeSalarySchema, employeeSchema } from
 import { prisma, Prisma } from '../lib/db.js';
 import { hashPassword } from '../lib/hashing.js';
 import { writeAudit } from '../plugins/audit.js';
-import { requirePermission, requireTenantOfUser } from '../plugins/auth.js';
+import { ownRecordsOnly, requirePermission, requireTenantOfUser } from '../plugins/auth.js';
 import { parseId, parseListQuery, takeSkip } from '../lib/http.js';
 
 const EMPLOYEE_INCLUDE = {
@@ -50,7 +50,8 @@ export function registerEmployeeRoutes(app: FastifyInstance): void {
     requirePermission('employee.read')(req);
     const tenantId = requireTenantOfUser(req);
     const q = parseListQuery(req.query);
-    const where: Prisma.EmployeeWhereInput = { tenantId };
+    const own = await ownRecordsOnly(req);
+    const where: Prisma.EmployeeWhereInput = { tenantId, ...(own !== null ? { id: own } : {}) };
     if (q.q) {
       where.OR = [
         { employeeNumber: { contains: q.q, mode: 'insensitive' } },
@@ -74,8 +75,9 @@ export function registerEmployeeRoutes(app: FastifyInstance): void {
     requirePermission('employee.read')(req);
     const tenantId = requireTenantOfUser(req);
     const id = parseId(req);
+    const own = await ownRecordsOnly(req);
     const employee = await prisma.employee.findUnique({ where: { id }, include: EMPLOYEE_INCLUDE });
-    if (!employee || employee.tenantId !== tenantId) throw AppError.notFound('Employee not found');
+    if (!employee || employee.tenantId !== tenantId || (own !== null && own !== id)) throw AppError.notFound('Employee not found');
     reply.send({ data: employee });
   });
 
@@ -172,7 +174,8 @@ export function registerEmployeeRoutes(app: FastifyInstance): void {
     const tenantId = requireTenantOfUser(req);
     const id = parseId(req);
     const employee = await prisma.employee.findFirst({ where: { id, tenantId } });
-    if (!employee) throw AppError.notFound('Employee not found');
+    const own = await ownRecordsOnly(req);
+    if (!employee || (own !== null && own !== id)) throw AppError.notFound('Employee not found');
     const biometrics = await prisma.biometricIdentifier.findMany({
       where: { employeeId: id },
       select: { id: true, type: true, enrolledAt: true, deviceId: true, fingerIndex: true, format: true, updatedAt: true },
@@ -190,8 +193,9 @@ export function registerEmployeeRoutes(app: FastifyInstance): void {
     if (!employee) throw AppError.notFound('Employee not found');
     const body = createUserSchema.parse({ ...(req.body as object), employeeId: id, tenantId: undefined });
     const role = await prisma.role.findFirst({ where: { tenantId, code: body.role } });
-    if (!role) throw AppError.validation(`Unknown role ${body.role}`);
-    const passwordHash = await hashPassword(body.password ?? 'ChangeMe123!');
+    if (!role || role.code === 'PLATFORM_SUPER_ADMIN') throw AppError.validation(`Unknown role ${body.role}`);
+    if (!body.password) throw AppError.validation('Set a starting password', { password: 'Required' });
+    const passwordHash = await hashPassword(body.password);
     const user = await prisma.user.create({
       data: {
         tenantId,

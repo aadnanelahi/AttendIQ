@@ -52,8 +52,8 @@ pnpm --filter @attendiq/web dev
 
 | Role          | Email               | Password      |
 | ------------- | ------------------- | ------------- |
-| Platform admin | admin@attendiq.local | ChangeMe123! |
-| Tenant admin  | admin@demo.local     | ChangeMe123! |
+| Platform admin | admin@attendiq.local | ChangeMe123! (local only) |
+| Tenant admin  | admin@demo.local     | ChangeMe123! (local only) |
 
 ## Scripts
 

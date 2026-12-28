@@ -58,7 +58,8 @@ export function PayRunView({ id, go }: { id: string; go: Go }): React.JSX.Elemen
   const { data: run, state, reload } = useLoad<Review>(`/payroll/runs/${id}/review`);
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
-  const [openId, setOpenId] = useState<string | null>(null);
+  // Recalculating gives items new ids, so the open panel follows the employee.
+  const [openEmployee, setOpenEmployee] = useState<string | null>(null);
   const [salaryFor, setSalaryFor] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -87,9 +88,7 @@ export function PayRunView({ id, go }: { id: string; go: Go }): React.JSX.Elemen
   const unpaid = groups.all.filter((i) => !i.paidAt);
   const needle = q.trim().toLowerCase();
   const rows = groups[filter].filter((i) => !needle || `${i.employee.employeeNumber} ${nameOf(i.employee)}`.toLowerCase().includes(needle));
-  const open = run.items.find((i) => i.id === openId) ?? null;
-  // Recalculating gives items new ids, so follow the employee instead.
-  const openEmployee = open?.employee.id;
+  const open = run.items.find((i) => i.employee.id === openEmployee) ?? null;
   const sum = (f: (i: Item) => number): number => rows.reduce((s, i) => s + f(i), 0);
   const total = run.totals;
 
@@ -241,7 +240,7 @@ export function PayRunView({ id, go }: { id: string; go: Go }): React.JSX.Elemen
               {rows.map((i) => {
                 const flags = i.warnings.filter((w) => w.severity !== 'INFO');
                 return (
-                  <tr key={i.id} className="cursor-pointer hover:bg-slate-50" onClick={() => setOpenId(i.id)}>
+                  <tr key={i.id} className="cursor-pointer hover:bg-slate-50" onClick={() => setOpenEmployee(i.employee.id)}>
                     {approved ? (
                       <td onClick={(e) => e.stopPropagation()}>
                         {!i.paidAt && !i.skipped ? (
@@ -256,7 +255,7 @@ export function PayRunView({ id, go }: { id: string; go: Go }): React.JSX.Elemen
                       </td>
                     ) : null}
                     <td>
-                      <button className="text-start font-medium text-slate-900 hover:underline" onClick={(e) => { e.stopPropagation(); setOpenId(i.id); }}>{nameOf(i.employee)}</button>
+                      <button className="text-start font-medium text-slate-900 hover:underline" onClick={(e) => { e.stopPropagation(); setOpenEmployee(i.employee.id); }}>{nameOf(i.employee)}</button>
                       <span className="block text-xs text-slate-500">{[i.employee.employeeNumber, i.snapshot?.designation].filter(Boolean).join(', ')}</span>
                       {flags.map((w) => <span key={w.code} className={`mt-0.5 block text-xs ${WARN_TONE[w.severity]}`}>{warnText(w)}</span>)}
                       {settled && i.paidAt ? <span className="mt-0.5 block text-xs text-emerald-700">{p('run.paid', { date: date(i.paidAt) })}</span> : null}
@@ -293,13 +292,9 @@ export function PayRunView({ id, go }: { id: string; go: Go }): React.JSX.Elemen
         settled={settled}
         warnText={warnText}
         lineName={line}
-        onClose={() => setOpenId(null)}
-        onSalary={() => { setSalaryFor(openEmployee ?? null); setOpenId(null); }}
-        onChanged={async () => {
-          const fresh = await api<Review>(`/payroll/runs/${id}/review`);
-          await reload();
-          setOpenId(fresh.items.find((i) => i.employee.id === openEmployee)?.id ?? null);
-        }}
+        onClose={() => setOpenEmployee(null)}
+        onSalary={() => { setSalaryFor(openEmployee); setOpenEmployee(null); }}
+        onChanged={reload}
       />
       <SalaryDrawer employeeId={salaryFor} onClose={() => setSalaryFor(null)} onSaved={() => { setSalaryFor(null); if (draft) void post('recalculate'); }} />
 

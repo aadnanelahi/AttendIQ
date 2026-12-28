@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AppError } from '@attendiq/shared';
 import { prisma, Prisma } from '../lib/db.js';
 import { writeAudit } from '../plugins/audit.js';
-import { requirePermission, requireTenantOfUser, requireUser } from '../plugins/auth.js';
+import { ownRecordsOnly, requirePermission, requireTenantOfUser, requireUser } from '../plugins/auth.js';
 import { parseId, parseListQuery, takeSkip } from '../lib/http.js';
 
 const overtimeSchema = z.object({
@@ -20,7 +20,8 @@ export function registerOvertimeRoutes(app: FastifyInstance): void {
     requirePermission('overtime.read')(req);
     const tenantId = requireTenantOfUser(req);
     const q = parseListQuery(req.query);
-    const where: Prisma.OvertimeWhereInput = { tenantId };
+    const own = await ownRecordsOnly(req);
+    const where: Prisma.OvertimeWhereInput = { tenantId, ...(own !== null ? { employeeId: own } : {}) };
     if (q.from || q.to) {
       where.date = {};
       if (q.from) where.date.gte = new Date(`${q.from}T00:00:00.000Z`);
@@ -42,6 +43,8 @@ export function registerOvertimeRoutes(app: FastifyInstance): void {
     requirePermission('overtime.write')(req);
     const tenantId = requireTenantOfUser(req);
     const body = overtimeSchema.parse(req.body);
+    const own = await ownRecordsOnly(req);
+    if (own !== null && body.employeeId !== own) throw AppError.forbidden('You can only add your own overtime');
     const employee = await prisma.employee.findFirst({ where: { id: body.employeeId, tenantId } });
     if (!employee) throw AppError.notFound('Employee not found');
     const row = await prisma.overtime.create({

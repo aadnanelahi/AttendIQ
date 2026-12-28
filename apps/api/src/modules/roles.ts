@@ -3,7 +3,7 @@ import { prisma } from '../lib/db.js';
 
 /** Creates the system role set for a tenant (idempotent). */
 export async function ensureTenantRoles(tenantId: string): Promise<void> {
-  for (const code of ROLES) {
+  for (const code of ROLES.filter((r) => r !== 'PLATFORM_SUPER_ADMIN')) {
     await prisma.role.upsert({
       where: { tenantId_code: { tenantId, code } },
       update: {},

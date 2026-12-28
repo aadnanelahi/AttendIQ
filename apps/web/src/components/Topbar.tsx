@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { clearTokens } from '@/lib/api';
+import { signOut } from '@/lib/api';
 import { locales, type Locale } from '@/lib/i18n';
 import { useI18n } from '@/lib/i18n-client';
 
@@ -20,8 +20,8 @@ export function Topbar(): React.JSX.Element {
   const { t, locale, setLocale } = useI18n();
   const router = useRouter();
 
-  function onLogout(): void {
-    clearTokens();
+  async function onLogout(): Promise<void> {
+    await signOut();
     router.replace('/login');
     router.refresh();
   }
@@ -51,7 +51,10 @@ export function Topbar(): React.JSX.Element {
             </option>
           ))}
         </select>
-        <button onClick={onLogout} className="btn-ghost">
+        <Link href="/account" className="hidden text-sm font-medium text-slate-700 hover:underline sm:block">
+          {t('account.title')}
+        </Link>
+        <button onClick={() => void onLogout()} className="btn-ghost">
           {t('common.logout')}
         </button>
       </div>

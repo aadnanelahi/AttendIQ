@@ -91,7 +91,7 @@ export function registerDeviceCommandRoutes(app: FastifyInstance): void {
   // ----- Per employee -----
 
   app.get('/employees/:id/device-commands', async (req, reply) => {
-    requirePermission('employee.read')(req);
+    requirePermission('device.read')(req);
     const tenantId = requireTenantOfUser(req);
     const id = parseId(req);
     const items = await prisma.deviceCommand.findMany({

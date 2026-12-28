@@ -9,3 +9,10 @@ allowBuilds:
   argon2: true
   esbuild: true
   prisma: true
+
+# Security floors for indirect dependencies.
+overrides:
+  fast-uri@3: ^3.1.9
+  fast-uri@4: ^4.2.3
+  source-map-js: ^1.2.2
+  postcss: ^8.5.23

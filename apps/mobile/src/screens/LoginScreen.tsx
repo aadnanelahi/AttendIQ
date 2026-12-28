@@ -21,7 +21,7 @@ interface LoginProps {
 }
 
 export function LoginScreen({ onSuccess }: LoginProps): React.JSX.Element {
-  const [email, setEmail] = useState('admin@demo.local');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -29,6 +29,7 @@ export function LoginScreen({ onSuccess }: LoginProps): React.JSX.Element {
     setBusy(true);
     try {
       const res = await api<LoginData>('/auth/login', { method: 'POST', body: { email, password } });
+      if (!res.refreshToken) throw new Error('This account still uses the default password. Change it on the AttendIQ website first.');
       await setTokens(res.accessToken, res.refreshToken);
       onSuccess();
     } catch (err) {

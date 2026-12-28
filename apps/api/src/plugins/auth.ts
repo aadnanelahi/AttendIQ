@@ -20,13 +20,11 @@ export async function loadIdentity(userId: string): Promise<LoginIdentity> {
   });
   if (!user) throw AppError.auth('User not found');
 
-  const roles = user.userRoles.map((r) => r.role.code);
+  // Platform access exists only outside any company. A company's own copy of that role carries no power.
+  const granted = user.userRoles.filter((r) => r.role.code !== 'PLATFORM_SUPER_ADMIN' || (r.role.tenantId === null && user.tenantId === null));
+  const roles = granted.map((r) => r.role.code);
   const perms = new Set<string>();
-  if (roles.includes('PLATFORM_SUPER_ADMIN')) {
-    for (const p of (user.userRoles.flatMap((r) => r.role.permissions as string[]))) perms.add(p);
-  } else {
-    for (const p of user.userRoles.flatMap((r) => r.role.permissions as string[])) perms.add(p);
-  }
+  for (const p of granted.flatMap((r) => r.role.permissions as string[])) perms.add(p);
   return { userId: user.id, tenantId: user.tenantId, roles, perms: [...perms] };
 }
 
@@ -94,6 +92,22 @@ export function requirePermission(permission: string) {
       throw AppError.forbidden(`Requires permission: ${permission}`);
     }
   };
+}
+
+/** For managing the companies on the platform, which no company's own administrator may do. */
+export function requirePlatformAdmin(req: FastifyRequest): void {
+  if (!requireUser(req).roles.includes('PLATFORM_SUPER_ADMIN')) throw AppError.forbidden('Platform administrators only');
+}
+
+/**
+ * People whose only role is EMPLOYEE may see and submit their own records, not their colleagues'.
+ * Returns their employee id (or '' when the login isn't linked to one), and null for everyone else.
+ */
+export async function ownRecordsOnly(req: FastifyRequest): Promise<string | null> {
+  const user = requireUser(req);
+  if (user.roles.some((r) => r !== 'EMPLOYEE')) return null;
+  const own = await prisma.employee.findFirst({ where: { tenantId: user.tenantId ?? '', userId: user.userId }, select: { id: true } });
+  return own?.id ?? '';
 }
 
 export function requireTenantOfUser(req: FastifyRequest): string {

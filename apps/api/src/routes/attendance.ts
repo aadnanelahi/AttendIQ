@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { AppError, attendanceAdjustmentSchema, manualPunchSchema } from '@attendiq/shared';
 import { prisma, Prisma } from '../lib/db.js';
 import { writeAudit } from '../plugins/audit.js';
-import { requirePermission, requireTenantOfUser, requireUser } from '../plugins/auth.js';
+import { ownRecordsOnly, requirePermission, requireTenantOfUser, requireUser } from '../plugins/auth.js';
 import { parseId, parseListQuery, takeSkip } from '../lib/http.js';
 import { recalculateEmployeeDay } from '../modules/attendance.js';
 import { evaluateGeofence } from '../modules/geofence.js';
@@ -26,6 +26,8 @@ export function registerAttendanceRoutes(app: FastifyInstance): void {
       if (employees.length > 0) where.employeeId = { in: employees.map((e) => e.id) };
       else where.employeeId = { in: [] };
     }
+    const own = await ownRecordsOnly(req);
+    if (own !== null) where.employeeId = own;
     const [items, total] = await Promise.all([
       prisma.attendanceDay.findMany({
         where,
@@ -50,7 +52,8 @@ export function registerAttendanceRoutes(app: FastifyInstance): void {
         adjustments: true,
       },
     });
-    if (!day) throw AppError.notFound('Attendance day not found');
+    const own = await ownRecordsOnly(req);
+    if (!day || (own !== null && day.employeeId !== own)) throw AppError.notFound('Attendance day not found');
     reply.send({ data: day });
   });
 
@@ -112,7 +115,8 @@ export function registerAttendanceRoutes(app: FastifyInstance): void {
     requirePermission('attendance.read')(req);
     const tenantId = requireTenantOfUser(req);
     const q = parseListQuery(req.query);
-    const where: Prisma.AttendanceTransactionWhereInput = { tenantId };
+    const own = await ownRecordsOnly(req);
+    const where: Prisma.AttendanceTransactionWhereInput = { tenantId, ...(own !== null ? { employeeId: own } : {}) };
     if (q.from || q.to) {
       where.timestamp = {};
       if (q.from) where.timestamp.gte = new Date(`${q.from}T00:00:00.000Z`);

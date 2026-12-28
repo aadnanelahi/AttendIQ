@@ -4,7 +4,7 @@ import { computeLeaveBalance, leaveDaysCount, validateLeaveUsage } from '@attend
 import { prisma, Prisma } from '../lib/db.js';
 import { registerCrud } from '../lib/crud.js';
 import { writeAudit } from '../plugins/audit.js';
-import { requirePermission, requireTenantOfUser, requireUser } from '../plugins/auth.js';
+import { ownRecordsOnly, requirePermission, requireTenantOfUser, requireUser } from '../plugins/auth.js';
 import { parseId, parseListQuery, takeSkip } from '../lib/http.js';
 
 export function registerLeaveRoutes(app: FastifyInstance): void {
@@ -12,7 +12,8 @@ export function registerLeaveRoutes(app: FastifyInstance): void {
     delegate: prisma.leaveType,
     createSchema: leaveTypeSchema,
     resource: 'leave_type',
-    permissionWrite: 'leave.write',
+    // Employees hold leave.write to request leave; the rules themselves decide pay, so only HR may edit them.
+    permissionWrite: 'holiday.write',
     permissionRead: 'leave.read',
     searchFields: ['name', 'code'],
     orderBy: { code: 'asc' },
@@ -22,7 +23,8 @@ export function registerLeaveRoutes(app: FastifyInstance): void {
     delegate: prisma.leavePolicy,
     createSchema: leavePolicySchema,
     resource: 'leave_policy',
-    permissionWrite: 'leave.write',
+    // Employees hold leave.write to request leave; the rules themselves decide pay, so only HR may edit them.
+    permissionWrite: 'holiday.write',
     permissionRead: 'leave.read',
     orderBy: { name: 'asc' },
   });
@@ -33,6 +35,8 @@ export function registerLeaveRoutes(app: FastifyInstance): void {
     const q = parseListQuery(req.query);
     const employeeId = (req.query as { employeeId?: string }).employeeId;
     if (!employeeId) throw AppError.validation('employeeId is required');
+    const own = await ownRecordsOnly(req);
+    if (own !== null && own !== employeeId) throw AppError.notFound('Employee not found');
     const employee = await prisma.employee.findFirst({ where: { id: employeeId, tenantId } });
     if (!employee) throw AppError.notFound('Employee not found');
 
@@ -97,6 +101,8 @@ export function registerLeaveRoutes(app: FastifyInstance): void {
       const employee = await prisma.employee.findFirst({ where: { tenantId, userId: user.userId } });
       if (employee) where.employeeId = employee.id;
     }
+    const own = await ownRecordsOnly(req);
+    if (own !== null) where.employeeId = own;
     if (q.from || q.to) {
       where.from = {};
       where.to = {};
@@ -126,6 +132,8 @@ export function registerLeaveRoutes(app: FastifyInstance): void {
       : null;
     const effectiveEmployeeId = (req.body as { employeeId?: string }).employeeId ?? employee?.id;
     if (!effectiveEmployeeId) throw AppError.validation('employeeId is required');
+    const own = await ownRecordsOnly(req);
+    if (own !== null && effectiveEmployeeId !== own) throw AppError.forbidden('You can only request your own leave');
     const target = await prisma.employee.findFirst({ where: { id: effectiveEmployeeId, tenantId } });
     if (!target) throw AppError.notFound('Employee not found');
 

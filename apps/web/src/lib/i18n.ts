@@ -11,6 +11,17 @@ export interface Dictionary {
 }
 
 export const en: Dictionary = {
+  account: {
+    title: 'Change password',
+    current: 'Current password',
+    next: 'New password',
+    repeat: 'New password again',
+    hint: 'At least 8 characters',
+    mismatch: 'The two passwords don’t match',
+    save: 'Change password',
+    done: 'Password changed. Sign in with the new one.',
+    mustChange: 'This account still uses the default password. Set your own to continue.',
+  },
   pay: payrollEn,
   common: {
     appName: 'AttendIQ',
@@ -351,6 +362,17 @@ export const en: Dictionary = {
 };
 
 export const ar: Dictionary = {
+  account: {
+    title: 'تغيير كلمة المرور',
+    current: 'كلمة المرور الحالية',
+    next: 'كلمة المرور الجديدة',
+    repeat: 'كلمة المرور الجديدة مرة أخرى',
+    hint: '8 أحرف على الأقل',
+    mismatch: 'كلمتا المرور غير متطابقتين',
+    save: 'تغيير كلمة المرور',
+    done: 'تم تغيير كلمة المرور. سجّل الدخول بالجديدة.',
+    mustChange: 'لا يزال هذا الحساب يستخدم كلمة المرور الافتراضية. عيّن كلمة خاصة بك للمتابعة.',
+  },
   pay: payrollAr,
   common: {
     appName: 'حضور الذكي',
